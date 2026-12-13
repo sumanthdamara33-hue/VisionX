@@ -1,0 +1,177 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Movie Magic managed data and notification resources (infrastructure starting point; application adapter required).
+Parameters:
+  TablePrefix:
+    Type: String
+    Default: movie-magic
+    AllowedPattern: "[A-Za-z0-9-]+"
+  AppBucketName:
+    Type: String
+    Description: Globally unique name for the private movie image bucket
+Resources:
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${TablePrefix}-users"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: user_id, AttributeType: S }
+        - { AttributeName: email, AttributeType: S }
+      KeySchema: [{ AttributeName: user_id, KeyType: HASH }]
+      GlobalSecondaryIndexes:
+        - IndexName: email-index
+          KeySchema: [{ AttributeName: email, KeyType: HASH }]
+          Projection: { ProjectionType: ALL }
+  MoviesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${TablePrefix}-movies"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions: [{ AttributeName: movie_id, AttributeType: S }]
+      KeySchema: [{ AttributeName: movie_id, KeyType: HASH }]
+  TheatresTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${TablePrefix}-theatres"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: theatre_id, AttributeType: S }
+        - { AttributeName: city, AttributeType: S }
+      KeySchema: [{ AttributeName: theatre_id, KeyType: HASH }]
+      GlobalSecondaryIndexes:
+        - IndexName: city-index
+          KeySchema: [{ AttributeName: city, KeyType: HASH }]
+          Projection: { ProjectionType: ALL }
+  ShowsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${TablePrefix}-shows"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: show_id, AttributeType: S }
+        - { AttributeName: movie_date, AttributeType: S }
+        - { AttributeName: theatre_date, AttributeType: S }
+        - { AttributeName: show_time, AttributeType: S }
+      KeySchema: [{ AttributeName: show_id, KeyType: HASH }]
+      GlobalSecondaryIndexes:
+        - IndexName: movie-date-index
+          KeySchema:
+            - { AttributeName: movie_date, KeyType: HASH }
+            - { AttributeName: show_time, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: theatre-date-index
+          KeySchema:
+            - { AttributeName: theatre_date, KeyType: HASH }
+            - { AttributeName: show_time, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+  SeatsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${TablePrefix}-seats"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: show_id, AttributeType: S }
+        - { AttributeName: seat_id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: show_id, KeyType: HASH }
+        - { AttributeName: seat_id, KeyType: RANGE }
+  BookingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${TablePrefix}-bookings"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: booking_id, AttributeType: S }
+        - { AttributeName: user_id, AttributeType: S }
+        - { AttributeName: created_at, AttributeType: S }
+      KeySchema: [{ AttributeName: booking_id, KeyType: HASH }]
+      GlobalSecondaryIndexes:
+        - IndexName: user-created-index
+          KeySchema:
+            - { AttributeName: user_id, KeyType: HASH }
+            - { AttributeName: created_at, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+  PaymentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${TablePrefix}-payments"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: payment_id, AttributeType: S }
+        - { AttributeName: booking_id, AttributeType: S }
+      KeySchema: [{ AttributeName: payment_id, KeyType: HASH }]
+      GlobalSecondaryIndexes:
+        - IndexName: booking-index
+          KeySchema: [{ AttributeName: booking_id, KeyType: HASH }]
+          Projection: { ProjectionType: ALL }
+  ImagesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref AppBucketName
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      VersioningConfiguration: { Status: Enabled }
+  BookingTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${TablePrefix}-booking-notifications"
+      KmsMasterKeyId: alias/aws/sns
+  AppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: MovieMagicDataAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:TransactWriteItems]
+                Resource:
+                  - !GetAtt UsersTable.Arn
+                  - !Sub "${UsersTable.Arn}/index/*"
+                  - !GetAtt MoviesTable.Arn
+                  - !GetAtt TheatresTable.Arn
+                  - !Sub "${TheatresTable.Arn}/index/*"
+                  - !GetAtt ShowsTable.Arn
+                  - !Sub "${ShowsTable.Arn}/index/*"
+                  - !GetAtt SeatsTable.Arn
+                  - !GetAtt BookingsTable.Arn
+                  - !Sub "${BookingsTable.Arn}/index/*"
+                  - !GetAtt PaymentsTable.Arn
+                  - !Sub "${PaymentsTable.Arn}/index/*"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub "${ImagesBucket.Arn}/*"
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref BookingTopic
+  AppInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref AppRole]
+Outputs:
+  BookingTopicArn:
+    Value: !Ref BookingTopic
+  ImagesBucketName:
+    Value: !Ref ImagesBucket
+  InstanceProfileName:
+    Value: !Ref AppInstanceProfile

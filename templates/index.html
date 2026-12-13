@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="theme-color" content="#111114">
+  <title>Movie Magic — Make it a movie night</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Movie Magic home"><span class="brand-mark">M</span><span>MOVIE<span class="brand-gold"> MAGIC</span></span></a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a href="#movies">Movies</a><a href="#experience">The experience</a>
+    </nav>
+    <div class="top-actions">
+      <button id="locationButton" class="button button-outline location-button" type="button" aria-label="Find theatres near my location">⌖ <span>Near me</span></button>
+      <label class="city-select"><span class="pin">⌖</span><select id="citySelect" aria-label="Choose city"><option value="">All cities</option></select></label>
+      <button id="accountButton" class="button button-outline" type="button">Sign in</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-line"></span> YOUR NEXT GREAT STORY STARTS HERE</p>
+        <h1>Make it a<br><em>movie night.</em></h1>
+        <p class="hero-text">Big stories. Beautiful screens. Your seat is waiting.</p>
+        <a class="button button-primary hero-cta" href="#movies">Explore movies <span>↗</span></a>
+        <div class="hero-proof"><span class="proof-stars">★★★★★</span><span>Made for movie lovers</span></div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="hero-glow"></div><div class="film-strip">THE MAGIC IS IN THE MOMENT&nbsp; · &nbsp;THE MAGIC IS IN THE MOMENT&nbsp; ·</div>
+        <div class="hero-poster hero-poster-back"><img src="https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=700&q=85" alt=""></div>
+        <div class="hero-poster hero-poster-front"><img src="https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=700&q=85" alt=""><span class="poster-tag">NOW SHOWING</span></div>
+        <span class="spark spark-one">✦</span><span class="spark spark-two">✧</span>
+      </div>
+      <div class="hero-bottom"><span>01 — 06</span><span class="hero-rule"></span><span>CURATED FOR YOUR CITY</span></div>
+    </section>
+
+    <section class="movie-section section-wrap" id="movies">
+      <div class="section-heading">
+        <div><p class="eyebrow">THE BIG SCREEN, YOUR WAY</p><h2>Find your <em>next favourite.</em></h2></div>
+        <div class="search-wrap"><span>⌕</span><input id="movieSearch" type="search" placeholder="Search movies, genres..." aria-label="Search movies"><kbd>⌘ K</kbd></div>
+      </div>
+      <div class="filter-row">
+        <div class="tabs" role="tablist"><button class="filter-tab active" data-status="" role="tab">All movies</button><button class="filter-tab" data-status="now_showing" role="tab">Now showing</button><button class="filter-tab" data-status="upcoming" role="tab">Coming soon</button></div>
+        <div class="select-filters"><select id="genreSelect" aria-label="Filter by genre"><option value="">All genres</option></select><select id="languageSelect" aria-label="Filter by language"><option value="">All languages</option></select></div>
+      </div>
+      <div id="movieGrid" class="movie-grid" aria-live="polite"></div>
+      <p id="emptyMovies" class="empty-state" hidden>No movies match those filters. Try another search.</p>
+    </section>
+
+    <section class="experience" id="experience">
+      <div class="experience-inner"><div><p class="eyebrow">MORE THAN A MOVIE</p><h2>The little details.<br><em>The big-screen feeling.</em></h2></div><div class="experience-note"><span class="experience-icon">✳</span><p>Pick your perfect seat, share the moment, and let the outside world wait until the credits roll.</p><a href="#movies">Find your seat <span>↗</span></a></div></div>
+      <div class="experience-line"></div>
+      <div class="feature-list"><span>01 &nbsp; HAND-PICKED STORIES</span><span>02 &nbsp; SEATS THAT FEEL LIKE YOURS</span><span>03 &nbsp; A NIGHT WORTH REMEMBERING</span></div>
+    </section>
+  </main>
+  <footer class="footer"><a class="brand" href="/"><span class="brand-mark">M</span><span>MOVIE<span class="brand-gold"> MAGIC</span></span></a><p>For the love of the big screen.</p><div class="footer-links"><a href="mailto:hello@moviemagic.example">Contact</a><a href="#experience">Support</a><span>© 2026 Movie Magic</span></div></footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="modalRoot"></div>
+  <script>window.MOVIE_MAGIC = { user: {{ current_user|tojson }}, paymentMode: {{ config["PAYMENT_MODE"]|tojson }} };</script>
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>
