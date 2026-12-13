@@ -1,5 +1,8 @@
 (() => {
-  const state = { user: window.MOVIE_MAGIC.user, status: "", city: "", search: "", genre: "", language: "" };
+  const state = {
+    user: window.MOVIE_MAGIC.user, status: "", city: "", search: "", genre: "", language: "",
+    paymentMethod: localStorage.getItem("movieMagicPaymentMethod") || "upi",
+  };
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const money = (paise) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
@@ -164,9 +167,28 @@
       content.innerHTML = `<p class="eyebrow">PAYMENT HISTORY</p><h2>Bill & payments</h2><p class="modal-subtitle">Charges recorded for your Movie Magic bookings.</p>${rows || `<p class="account-empty">No payments have been recorded.</p>`}`;
       return;
     }
+    if (page === "payment-settings") {
+      const methods = [
+        ["upi", "UPI", "Google Pay, PhonePe, Paytm, Navi UPI and more"],
+        ["card", "Credit or debit card", "Visa, Mastercard, RuPay and more"],
+        ["netbanking", "Net banking", "Pay directly through your bank"],
+      ];
+      content.innerHTML = `<p class="eyebrow">PAYMENT PREFERENCES</p><h2>Payment settings</h2><p class="modal-subtitle">Choose a preferred way to pay at checkout. You can change it for every booking. Payment details are entered only with the payment provider and are never saved here.</p><div class="payment-preferences">${methods.map(([key, title, detail]) => `<button class="payment-preference${state.paymentMethod === key ? " active" : ""}" type="button" data-preferred-method="${key}" aria-pressed="${state.paymentMethod === key}"><span class="payment-preference-icon">${key === "upi" ? "⌁" : key === "card" ? "▰" : "▤"}</span><span><strong>${title}</strong><small>${detail}</small></span><i aria-hidden="true">${state.paymentMethod === key ? "✓" : ""}</i></button>`).join("")}</div><p class="payment-settings-note">Your preference is stored in this browser only. No card numbers, CVVs, UPI PINs, or bank credentials are stored by Movie Magic.</p>`;
+      $$("[data-preferred-method]", content).forEach((button) => button.addEventListener("click", () => {
+        state.paymentMethod = button.dataset.preferredMethod;
+        localStorage.setItem("movieMagicPaymentMethod", state.paymentMethod);
+        $$("[data-preferred-method]", content).forEach((item) => {
+          const active = item === button;
+          item.classList.toggle("active", active);
+          item.setAttribute("aria-pressed", String(active));
+          $("i", item).textContent = active ? "✓" : "";
+        });
+        toast("Preferred payment method updated.");
+      }));
+      return;
+    }
     const pages = {
       vouchers: ["GIFT A MOVIE NIGHT", "Gift vouchers", "Gift voucher purchases and redemption are not enabled for this local app yet. No voucher codes are being sold or accepted."],
-      "payment-settings": ["PAYMENT PREFERENCES", "Payment settings", `Payment mode: ${window.MOVIE_MAGIC.paymentMode === "razorpay" ? "Razorpay test checkout" : "Local demo"}. This app does not save card numbers, CVVs, UPI PINs, or reusable payment methods.`],
       settings: ["ACCOUNT & SECURITY", "Account settings", "Your account uses a password-protected sign-in. Use the password reset flow to change a forgotten password. Keep your email secure; payment details are handled by the checkout provider and are not stored here."],
       about: ["THE MOVIE MAGIC STORY", "About us", "Movie Magic helps you discover films, find cinema showtimes, choose seats, and keep your digital tickets together. Have a question? Contact hello@moviemagic.example."],
     };
@@ -304,29 +326,60 @@
     } catch (error) { toast(error.message); }
   }
   async function checkoutForm(showId, held) {
-    const subtitle = `Hold expires in 5 minutes · Total ${money(held.amount)}`;
-    modal(`<p class="eyebrow">ONE LAST THING</p><h2>Make it official.</h2><p class="modal-subtitle">${subtitle}</p><p class="form-note">${window.MOVIE_MAGIC.paymentMode === "demo" ? "Local demo payment is enabled. No real money is charged." : "Secure test payment by Razorpay. Card data is handled by the provider."}</p><div class="inline-actions">${(window.MOVIE_MAGIC.paymentMode === "demo" ? ["UPI", "Debit card", "Credit card", "Net banking"] : ["UPI", "Card", "Net banking"]).map((label, index) => `<button class="show-time pay-method ${index === 0 ? "active" : ""}" data-method="${esc(label)}">${esc(label)}</button>`).join("")}</div><button id="payNow" class="button button-primary" style="width:100%">Pay ${money(held.amount)}</button><p class="form-note">Your booking is only confirmed after payment verification.</p>`);
-    let method = "UPI";
-    $$(".pay-method").forEach((button) => button.onclick = () => { method = button.dataset.method; $$(".pay-method").forEach((b) => b.classList.remove("active")); button.classList.add("active"); });
-    $("#payNow").onclick = async () => {
-      const button = $("#payNow"); button.disabled = true; button.textContent = "Preparing secure checkout…";
-      try {
-        const booking = await api("/api/bookings", { method: "POST", body: JSON.stringify({ lock_token: held.lock_token }) });
-        if (booking.payment_mode === "demo") {
-          modal(`<p class="eyebrow">LOCAL DEMO PAYMENT</p><h2>Simulate payment.</h2><p class="modal-subtitle">No real money is charged. Choose a test result.</p><div class="demo-payment-result"><button class="button button-primary" id="demoSuccess">SUCCESS · Confirm booking</button><button class="button button-outline" id="demoFailure">FAILURE · Release seats</button></div>`);
-          const completeDemo = async (outcome) => {
-            try {
-              const result = await api(`/api/bookings/${booking.booking_id}/demo-payment`, { method: "POST", body: JSON.stringify({ outcome, method }) });
-              closeModal(); confirmation(result.reference, booking.booking_id);
-            } catch (error) { toast(error.message); }
-          };
-          $("#demoSuccess").onclick = () => completeDemo("success");
-          $("#demoFailure").onclick = () => completeDemo("failure");
-        } else {
-          await openRazorpay(booking);
-        }
-      } catch (error) { toast(error.message); button.disabled = false; button.textContent = `Pay ${money(held.amount)}`; }
+    const demoMode = window.MOVIE_MAGIC.paymentMode === "demo";
+    const labels = { upi: "UPI", card: "Credit / debit card", netbanking: "Net banking" };
+    const methodPanel = (method) => {
+      if (!demoMode) return `<div class="payment-panel"><p class="payment-panel-title">${labels[method]}</p><p class="payment-security-note">Continue to Razorpay’s secure checkout to enter your payment details. Movie Magic does not collect or store your card, UPI, or bank credentials.</p></div>`;
+      if (method === "upi") return `<div class="payment-panel"><p class="payment-panel-title">Pay using a UPI app</p><div class="upi-apps"><button type="button" class="upi-app active" data-upi-app="Google Pay"><span class="upi-app-mark gpay">G</span>Google Pay</button><button type="button" class="upi-app" data-upi-app="PhonePe"><span class="upi-app-mark phonepe">P</span>PhonePe</button><button type="button" class="upi-app" data-upi-app="Paytm"><span class="upi-app-mark paytm">P</span>Paytm</button><button type="button" class="upi-app" data-upi-app="Navi UPI"><span class="upi-app-mark navi">N</span>Navi UPI</button></div><label class="payment-field">Or enter UPI ID <input name="upi_id" autocomplete="off" placeholder="name@bank" pattern="[A-Za-z0-9._-]+@[A-Za-z0-9.-]+" title="Enter a valid UPI ID"></label></div>`;
+      if (method === "card") return `<div class="payment-panel"><p class="payment-panel-title">Card details</p><label class="payment-field">Name on card<input name="card_name" autocomplete="cc-name" placeholder="Name as printed on card" required></label><label class="payment-field">Card number<input name="card_number" inputmode="numeric" autocomplete="off" placeholder="••••  ••••  ••••  ••••" minlength="12" maxlength="23" pattern="[0-9 ]{12,23}" required></label><div class="payment-field-row"><label class="payment-field">Expiry<input name="card_expiry" inputmode="numeric" autocomplete="off" placeholder="MM/YY" pattern="(0[1-9]|1[0-2])/[0-9]{2}" required></label><label class="payment-field">CVV<input name="card_cvv" type="password" inputmode="numeric" autocomplete="off" placeholder="•••" minlength="3" maxlength="4" pattern="[0-9]{3,4}" required></label></div><p class="payment-security-note">Demo only: use test details, never your real card. These fields are not sent to or stored by Movie Magic.</p></div>`;
+      return `<div class="payment-panel"><p class="payment-panel-title">Choose your bank</p><label class="payment-field">Bank<select name="bank" required><option value="">Select a bank</option><option>State Bank of India</option><option>HDFC Bank</option><option>ICICI Bank</option><option>Axis Bank</option><option>Kotak Mahindra Bank</option><option>Other banks</option></select></label><p class="payment-security-note">You’ll be redirected to your bank’s secure page in a live checkout.</p></div>`;
     };
+    const checkoutMarkup = () => {
+      const method = state.checkoutMethod || state.paymentMethod;
+      return `<p class="eyebrow">SECURE CHECKOUT</p><h2>Make it official.</h2><p class="modal-subtitle">Your seats are held for 5 minutes · Total <strong>${money(held.amount)}</strong></p><div class="checkout-methods" role="tablist" aria-label="Payment method">${Object.entries(labels).map(([key, label]) => `<button type="button" role="tab" aria-selected="${method === key}" class="checkout-method${method === key ? " active" : ""}" data-method="${key}"><span>${key === "upi" ? "⌁" : key === "card" ? "▰" : "▤"}</span>${label}</button>`).join("")}</div><form id="checkoutForm" novalidate>${methodPanel(method)}<p class="checkout-mode-note">${demoMode ? "Demo checkout · No real payment will be made." : "Payment details are securely handled by Razorpay."}</p><button id="payNow" class="button button-primary checkout-pay" type="submit">Pay ${money(held.amount)}</button></form><p class="checkout-footnote">Your booking is confirmed only after payment verification.</p>`;
+    };
+    state.checkoutMethod = state.paymentMethod;
+    let selectedUpiApp = "Google Pay";
+    const bindCheckout = () => {
+      $$(".checkout-method").forEach((button) => button.addEventListener("click", () => {
+        state.checkoutMethod = button.dataset.method;
+        modal(checkoutMarkup());
+        bindCheckout();
+      }));
+      $$(".upi-app").forEach((button) => button.addEventListener("click", () => {
+        selectedUpiApp = button.dataset.upiApp;
+        $$(".upi-app").forEach((app) => app.classList.toggle("active", app === button));
+      }));
+      $("#checkoutForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const method = state.checkoutMethod;
+        if (demoMode && method === "upi") {
+          const upiId = $('input[name="upi_id"]', form);
+          if (upiId.value && !upiId.checkValidity()) { upiId.reportValidity(); return; }
+        } else if (demoMode && !form.reportValidity()) return;
+        const button = $("#payNow"); button.disabled = true; button.textContent = "Preparing secure checkout…";
+        try {
+          const booking = await api("/api/bookings", { method: "POST", body: JSON.stringify({ lock_token: held.lock_token }) });
+          if (booking.payment_mode === "demo") {
+            const paymentLabel = method === "upi" ? selectedUpiApp : labels[method];
+            modal(`<p class="eyebrow">DEMO ${esc(paymentLabel.toUpperCase())} PAYMENT</p><h2>Complete your payment.</h2><p class="modal-subtitle">No money will be charged. Choose a test result to finish this booking.</p><div class="demo-payment-result"><button class="button button-primary" id="demoSuccess">SUCCESS · Confirm booking</button><button class="button button-outline" id="demoFailure">FAILURE · Release seats</button></div>`);
+            const completeDemo = async (outcome) => {
+              try {
+                const result = await api(`/api/bookings/${booking.booking_id}/demo-payment`, { method: "POST", body: JSON.stringify({ outcome, method }) });
+                closeModal(); confirmation(result.reference, booking.booking_id);
+              } catch (error) { toast(error.message); }
+            };
+            $("#demoSuccess").onclick = () => completeDemo("success");
+            $("#demoFailure").onclick = () => completeDemo("failure");
+          } else {
+            await openRazorpay(booking);
+          }
+        } catch (error) { toast(error.message); button.disabled = false; button.textContent = `Pay ${money(held.amount)}`; }
+      });
+    };
+    modal(checkoutMarkup());
+    bindCheckout();
   }
   function openRazorpay(booking) {
     return new Promise((resolve, reject) => {
